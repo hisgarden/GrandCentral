@@ -13,3 +13,6 @@ scripts/node_modules/
 
 # macOS
 .DS_Store
+
+# Workspace files
+wip.md
