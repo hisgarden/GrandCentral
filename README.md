@@ -1,270 +1,247 @@
 # GrandCentral
 
-Multi-agent orchestration system inspired by Steve Yegge's [Gas Town](https://github.com/steveyegge/gastown) (Jan 2026). Routes tasks across LLM providers with cost-based routing and Git-only state management. See [DESIGN.md](DESIGN.md) for how GrandCentral relates to Gas Town.
+**Git-Centric LLM Task Orchestrator**
 
-## Architecture
+GrandCentral is a lightweight orchestrator that manages LLM (Large Language Model) tasks using Git as its state management layer. It's designed to be simple, sustainable, and cost-conscious—like a train station rather than a gold rush boomtown.
 
-```
-                 ┌──────────────────────┐
-                 │   Bun Dashboard      │
-                 │   (Hono :3000)       │
-                 └──────────┬───────────┘
-                            │ HTTP
-                 ┌──────────▼───────────┐
-                 │  Rust Orchestrator    │
-                 │  (Axum :8080)        │
-                 │                      │
-                 │  Router ─► Workers   │
-                 │    │                 │
-                 │  GitStateManager     │
-                 └──┬───────┬───────┬──┘
-                    │       │       │
-               ┌────▼──┐ ┌─▼────┐ ┌▼───────┐
-               │Ollama │ │Deep- │ │Claude  │
-               │(free) │ │Infra │ │(prem.) │
-               │:11434 │ │(cheap│ │API     │
-               └───────┘ └──────┘ └────────┘
+```mermaid
+flowchart TD
+    subgraph UI["User Interface"]
+        Dashboard["Web Dashboard<br/>localhost:3000"]
+        CLI["CLI Tool<br/>scripts/cli.ts"]
+    end
 
-         Git Repo (state store)
-         ├── main
-         └── task/{uuid}        ← one branch per task
-              ├── task.json     ← metadata + status
-              ├── prompt.md     ← input
-              └── response.md   ← LLM output
+    UI --> API["Orchestrator API<br/>localhost:8080"]
+    
+    API --> Router["Cost-Based Router"]
+    
+    Router --> Ollama["Ollama<br/>Local (Free)"]
+    Router --> DeepInfra["DeepInfra<br/>Cheap API"]
+    Router --> Claude["Claude<br/>Premium API"]
+    
+    API --> Worker["Worker Pool<br/>2 concurrent workers"]
+    
+    Worker --> GitState["Git State Manager"]
+    
+    GitState --> StateRepo["Git Repository<br/>gc-state/"]
+    
+    StateRepo -.->|branch-per-task| TaskBranches["task/{uuid}/"]
+    
+    subgraph task["Task Branch Structure"]
+        TaskJSON["task.json<br/>metadata + status"]
+        PromptMD["prompt.md<br/>input"]
+        ResponseMD["response.md<br/>LLM output"]
+    end
 ```
 
 ## Quick Start
 
-### 1. Start the orchestrator
+### Prerequisites
+- Bun (for frontend/dashboard)
+- Rust (for orchestrator)
+- Git
 
+### Setup
+
+1. **Clone and configure:**
 ```bash
+git clone https://github.com/hisgarden/GrandCentral.git
 cd GrandCentral
+
+# Initialize state repository
+mkdir -p gc-state
+cd gc-state
+git init
+cd ..
+
+# Configure providers (only Ollama required for minimal setup)
+echo 'OLLAMA_BASE_URL="http://localhost:11434"' > .env
+echo 'OLLAMA_MODEL="qwen2.5-coder:14b"' >> .env
+```
+
+2. **Start the backend:**
+```bash
+cd orchestrator
 cargo run
+# Server starts on http://localhost:8080
 ```
 
-This initializes a Git repo at `./gc-state` for task state and starts the API on port 8080.
-
-### 2. Start the dashboard
-
+3. **Start the frontend:**
 ```bash
-cd scripts
+cd ..
 bun install
-bun run dashboard
+bun run dev
+# Dashboard available at http://localhost:3000
 ```
 
-Open http://localhost:3000 (or http://127.0.0.1:3000).
-
-### 3. Create a task
-
-Via CLI:
-
-```bash
-bun run cli create -d "Explain async in Rust" --prompt "Explain how async/await works in Rust" -p ollama
-```
-
-Via API:
-
+4. **Submit your first task:**
 ```bash
 curl -X POST http://localhost:8080/tasks \
   -H "Content-Type: application/json" \
-  -d '{"description":"Explain async","prompt":"Explain how async/await works in Rust","provider":"ollama"}'
+  -d '{
+    "prompt": "Write a hello world function in TypeScript",
+    "provider": "ollama"
+  }'
 ```
 
-Or use the dashboard web UI.
+## How It Works
 
-## Configuration
+### Core Components
 
-### Providers (`config/providers.toml`)
+1. **Orchestrator** (`orchestrator/`): Rust backend that manages all task flow
+2. **Dashboard** (`dashboard/`): Bun+Hono web interface for monitoring
+3. **State Repository** (`gc-state/`): Git repository storing all tasks
+4. **CLI Tools** (`scripts/`): Command-line utilities for interacting with the system
 
-```toml
-[ollama]
-enabled = true
-base_url = "http://localhost:11434"
-default_model = "qwen2.5-coder:14b"
-cost_tier = "free"
+### Task Lifecycle
 
-[deepinfra]
-enabled = true
-base_url = "https://api.deepinfra.com/v1/openai"
-default_model = "deepseek-ai/DeepSeek-V3.2"
-cost_tier = "cheap"
-api_key_env = "DEEPINFRA_API_KEY"
+1. **Task Creation**: API receives a prompt + optional provider preference
+2. **Branch Creation**: Creates `task/{uuid}` branch in state repository
+3. **Worker Assignment**: One of 2 workers picks up the task
+4. **Provider Selection**: Cost-based router chooses optimal LLM provider
+5. **Execution**: LLM processes the prompt, result stored in `response.md`
+6. **Completion**: Task status updated, branch archived
 
-[claude]
-enabled = true
-base_url = "https://api.anthropic.com/v1"
-default_model = "claude-sonnet-4-5-20250929"
-cost_tier = "premium"
-api_key_env = "ANTHROPIC_API_KEY"
-```
-
-### Environment variables
+### Git-Centric Design
 
 ```bash
-export DEEPINFRA_API_KEY=...    # Required for DeepInfra
-export ANTHROPIC_API_KEY=...    # Required for Claude
+gc-state/
+├── main                    # Main branch tracking completed tasks
+└── task/{uuid}/            # Per-task branch structure
+    ├── task.json           # Metadata: status, provider, cost, timestamps
+    ├── prompt.md           # Original user input
+    └── response.md         # LLM-generated output
 ```
 
-Ollama requires no API key (local).
+This structure means:
+- Every task is a Git branch
+- Every status update is a Git commit
+- Crash recovery = `git checkout task/{uuid}`
+- Task history = `git log task/{uuid}`
 
-### Cost-based routing
+## Key Features
 
-When no provider is specified, the router picks the cheapest healthy provider:
+### Cost-Based Routing
+GrandCentral automatically selects the most cost-effective provider:
+- **Ollama** (local, free): First choice if healthy
+- **DeepInfra** (cloud, cheap): Backs up Ollama
+- **Claude/OpenAI** (cloud, premium): Fallback for complex tasks
 
-1. **Ollama** (free) -- tried first
-2. **DeepInfra** (cheap) -- fallback
-3. **Claude** (premium) -- last resort
+### Built-in Observability
+- Real-time dashboard showing task queue, costs, and provider health
+- Git commit history as audit trail
+- Structured logging with JSON output
 
-Specify a provider explicitly to override: `-p claude`.
+### Local-First Philosophy
+- Runs entirely on localhost
+- No external dependencies beyond LLM providers
+- State stored in plain Git repository
+- Fast development loop
 
-### Adding a new OpenAI-compatible provider
+## Provider Configuration
 
-Any service with a `/chat/completions` endpoint works. Add a section to `providers.toml`:
+Available providers (configure via `.env`):
 
-```toml
-[together]
-enabled = true
-base_url = "https://api.together.xyz/v1"
-default_model = "meta-llama/Llama-3-70b-chat-hf"
-cost_tier = "cheap"
-api_key_env = "TOGETHER_API_KEY"
-```
-
-The orchestrator automatically routes it through the OpenAI-compatible provider implementation.
-
-### DeepInfra models available
-
-| Model | Use Case |
-|-------|----------|
-| `deepseek-ai/DeepSeek-V3.2` | Default -- general coding/reasoning |
-| `Qwen/Qwen3-Coder-480B-A35B-Instruct-Turbo` | Heavy coding (256K context) |
-| `nvidia/Nemotron-3-Nano-30B-A3B` | Lightweight/fast |
-| `zai-org/GLM-4.7-Flash` | Fast inference (200K context) |
-| `Qwen/Qwen3-235B-A22B-Instruct-2507` | Complex reasoning |
+| Provider | Cost | Use Case |
+|----------|------|----------|
+| **Ollama** | Free | Local development, simple tasks |
+| **DeepInfra** | ~$0.10/M token | Cost-effective cloud inference |
+| **Claude** | Premium | High-quality, complex reasoning |
 
 ## API Reference
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/health` | Health check |
-| POST | `/tasks` | Create task |
-| GET | `/tasks` | List tasks (optional `?status=queued`) |
-| GET | `/tasks/{id}` | Get task detail + response |
-| POST | `/tasks/{id}/cancel` | Cancel a task |
-| GET | `/providers` | List providers + health status |
-| GET | `/workers` | Worker pool status |
-
-### Create task payload
+### `POST /tasks`
+Create a new task.
 
 ```json
 {
-  "description": "Add error handling",
-  "prompt": "Add proper error handling to the auth module",
-  "provider": "deepinfra",
-  "model": "deepseek-ai/DeepSeek-V3.2"
+  "prompt": "Your task description here",
+  "provider": "ollama"  // optional, defaults to auto-select
 }
 ```
 
-`provider` and `model` are optional. Omit both for cost-based auto-routing.
+Response:
+```json
+{
+  "task_id": "550e8400-e29b-41d4-a716-446655440000",
+  "status": "queued",
+  "estimated_cost": 0.0
+}
+```
 
-## CLI
+### `GET /tasks/{task_id}`
+Get task status and result.
+
+### `GET /tasks`
+List all tasks with filtering options.
+
+## CLI Usage
 
 ```bash
-cd scripts
+# Submit task
+node scripts/cli.ts submit "Write a test suite"
 
-# Create a task
-bun run cli create -d "Add tests" --prompt "Write unit tests for auth.rs" -p ollama
+# Check status
+node scripts/cli.ts status <task_id>
 
-# Create with specific model
-bun run cli create -d "Explain code" --prompt "Explain this module" -p deepinfra -m deepseek-ai/DeepSeek-V3.2
-
-# List all tasks
-bun run cli list
-
-# List by status
-bun run cli list -s completed
-
-# Get task detail
-bun run cli get -t <task-id>
-
-# List providers
-bun run cli providers
-
-# Worker status
-bun run cli workers
+# Stream output (if supported by provider)
+node scripts/cli.ts stream <task_id>
 ```
 
-## CLI Options
+## Development
 
-```
---port, -p     Orchestrator port (default: 8080)
---repo, -r     Git state repo path (default: ./gc-state)
---config, -c   Provider config path (default: ./config/providers.toml)
---workers, -w  Worker count (default: 2)
-```
+### Tech Stack
+- **Backend**: Rust (Axum, Tokio) - Fast, reliable orchestrator
+- **Frontend**: Bun + Hono + HTMX - Lightweight reactive UI
+- **Providers**: Ollama, DeepInfra, Claude APIs
+- **State**: Git repository as database
 
-## Git State Model
-
-All task state lives in Git -- no database.
-
-- **Create task** -- new branch `task/{uuid}` with `task.json` + `prompt.md`
-- **Update status** -- commit to the task branch
-- **Write response** -- commit `response.md` to the task branch
-- **Archive** -- merge branch to main, delete branch
-- **List tasks** -- enumerate `task/*` branches
-
-Each status transition is a Git commit, giving full audit history.
-
-## Project Structure
-
-```
-GrandCentral/
-├── Cargo.toml                          # Workspace root
-├── config/
-│   └── providers.toml                  # Provider configuration
-├── crates/
-│   ├── gitstate/                       # Git-based state management
-│   │   └── src/
-│   │       ├── lib.rs                  # GitStateManager (14 tests)
-│   │       └── task.rs                 # Task model + serialization
-│   ├── providers/                      # LLM provider trait + impls
-│   │   └── src/
-│   │       ├── lib.rs                  # Provider trait, build_providers()
-│   │       ├── ollama.rs               # Ollama (/api/generate)
-│   │       ├── openai.rs               # OpenAI-compatible (DeepInfra, etc.)
-│   │       └── claude.rs               # Anthropic Messages API
-│   └── orchestrator/                   # HTTP API + worker pool
-│       └── src/
-│           ├── main.rs                 # Entry point, config loading
-│           ├── api.rs                  # Axum route handlers
-│           ├── router.rs               # Cost-based provider routing
-│           └── worker.rs               # Task worker pool
-└── scripts/                            # Bun tooling
-    ├── package.json
-    └── src/
-        ├── cli.ts                      # CLI tool
-        └── dashboard/
-            └── server.ts               # Hono web dashboard
-```
-
-## Testing
-
+### Running Tests
 ```bash
+# Backend tests
+cd orchestrator
 cargo test
+
+# Frontend tests
+cd dashboard
+bun test
+
+# Integration tests
+./scripts/test-integration.sh
 ```
 
-Runs 14 gitstate tests covering:
+## Design Philosophy
 
-- Task creation, retrieval, listing
-- Status updates and filtering
-- Response writing and completion
-- Task failure with error messages
-- Task archival (merge + branch deletion)
-- Concurrent task creation (5 parallel branches)
-- Serialization roundtrips
+GrandCentral embodies practical, sustainable LLM task management:
 
-## Future
+1. **Local-first**: No cloud lock-in, runs anywhere
+2. **Git-centric**: Familiar tools, robust state management
+3. **Cost-aware**: Optimizes for real-world budgets
+4. **Simple**: Few moving parts, easy to understand
+5. **Extensible**: Add new providers via clean interfaces
 
-- **Agentic mode** -- Claude tool-use loops for coding tasks in Git worktrees
-- **Kubernetes deployment** -- Dockerfiles + Helm chart
-- **Zed MCP integration** -- Create tasks from the editor
+## Roadmap
+
+- [x] Basic Ollama integration
+- [x] Git state management
+- [x] Cost-based routing
+- [x] Web dashboard
+- [ ] Batch task processing
+- [ ] Provider plugins system
+- [ ] Task dependencies/chaining
+- [ ] Advanced scheduling
+- [ ] Advanced cost optimization
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
+## License
+
+MIT - See [LICENSE](LICENSE) file

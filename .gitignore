@@ -16,3 +16,7 @@ scripts/node_modules/
 
 # Workspace files
 wip.md
+-e 
+# SSH setup scripts
+SSH_SETUP.md
+fix-ssh.sh
