@@ -1,6 +1,6 @@
 # GrandCentral
 
-Multi-agent orchestration system inspired by Steve Yegge's "Gas Town" (Jan 2026). Routes tasks across LLM providers with cost-based routing and Git-only state management.
+Multi-agent orchestration system inspired by Steve Yegge's [Gas Town](https://github.com/steveyegge/gastown) (Jan 2026). Routes tasks across LLM providers with cost-based routing and Git-only state management. See [DESIGN.md](DESIGN.md) for how GrandCentral relates to Gas Town.
 
 ## Architecture
 
