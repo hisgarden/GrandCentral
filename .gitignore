@@ -1,0 +1,15 @@
+# Rust
+target/
+
+# Runtime state (task Git repo)
+gc-state/
+
+# Bun / Node
+scripts/node_modules/
+
+# Environment
+.env
+.env.*
+
+# macOS
+.DS_Store

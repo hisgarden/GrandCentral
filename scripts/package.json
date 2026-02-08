@@ -1,0 +1,16 @@
+{
+  "name": "grandcentral-tools",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "cli": "bun run src/cli.ts",
+    "dashboard": "bun run src/dashboard/server.ts",
+    "smoke": "bun run src/smoke.ts"
+  },
+  "dependencies": {
+    "hono": "^4.0.0"
+  },
+  "devDependencies": {
+    "bun-types": "latest"
+  }
+}

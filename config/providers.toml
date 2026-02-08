@@ -1,0 +1,19 @@
+[ollama]
+enabled = true
+base_url = "http://localhost:11434"
+default_model = "qwen2.5-coder:14b"
+cost_tier = "free"
+
+[deepinfra]
+enabled = true
+base_url = "https://api.deepinfra.com/v1/openai"
+default_model = "deepseek-ai/DeepSeek-V3.2"
+cost_tier = "cheap"
+api_key_env = "OPENAI_API_KEY"
+
+[claude]
+enabled = true
+base_url = "https://api.anthropic.com/v1"
+default_model = "claude-sonnet-4-5-20250929"
+cost_tier = "premium"
+api_key_env = "ANTHROPIC_API_KEY"

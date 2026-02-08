@@ -1,0 +1,16 @@
+[package]
+name = "gitstate"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+git2 = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
